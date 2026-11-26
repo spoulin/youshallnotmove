@@ -29,7 +29,6 @@
 "Use ⌘, ⌥ or ⌃ with a key, or a function key. Esc cancels." = "Utilisez ⌘, ⌥ ou ⌃ avec une touche, ou une touche de fonction. Échap annule.";
 "Add ⌘, ⌥ or ⌃, or use a function key." = "Ajoutez ⌘, ⌥ ou ⌃, ou utilisez une touche de fonction.";
 "%@ is already used by another app. Try another one." = "%@ est déjà pris par une autre app. Essayez-en un autre.";
-"Except apps" = "Sauf ces apps";
 "Checked apps move without the move key" = "Les apps cochées bougent sans la touche";
 "Keep Windows Away from Screen Edges" = "Garder les fenêtres loin des bords de l’écran";
 "Margin" = "Marge";
@@ -39,3 +38,10 @@
 "%d px" = "%d px";
 "Margins handled by %@" = "Marges gérées par %@";
 "Margins need Accessibility access" = "Les marges ont besoin de l’accès Accessibilité";
+"Lock" = "Bloquer";
+"All windows" = "Toutes les fenêtres";
+"Only aligned windows" = "Seulement les fenêtres alignées";
+"Aligned: same gap to a side and to the top or bottom of the screen" = "Alignée : même écart à un côté et au haut ou au bas de l’écran";
+"Always free apps" = "Apps toujours libres";
+"Always locked apps" = "Apps toujours bloquées";
+"Checked apps stay locked even when not aligned" = "Les apps cochées restent bloquées même non alignées";

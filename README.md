@@ -101,8 +101,20 @@ git push origin v1.0.0
   - It needs ⌘, ⌥ or ⌃ with a key, or a function key alone.
   - A short sound tells whether the lock is now on (Tink) or off (Pop).
 - **Block during the drag**: block as described above, or only snap the window back on release.
+- **Lock**: which windows are held.
+  - **All windows**: every window.
+  - **Only aligned windows**: only windows put in place by a window manager or by macOS tiling.
+    A window dropped by hand moves freely.
+  - A window is aligned when a side (left or right) and the top or bottom are at the same
+    distance from the screen edges, 60 px at most.
+  - Nothing is read from the window manager: it works with any of them, or with none.
+  - Moving an aligned window with the move key frees it, until it is aligned again.
 - **Move key**: ⌘, ⌥, ⌃ or ⇧.
-- **Except apps**: the open apps; the windows of a checked app move freely, without the move key.
+- **Always free apps**: the windows of a checked app move freely, without the move key, even when aligned.
+- **Always locked apps**: in the Only aligned windows mode, the windows of a checked app stay locked
+  even when not aligned.
+  - Both menus list the open apps, and the checked apps that are not open.
+  - An app is in one list at most: checking it in one list unchecks it in the other.
 - **Refusal sound**: the sound played when a move is refused, and its volume. Choosing one plays it.
 - **Keep Windows Away from Screen Edges**: maximized and tiled windows stay a margin away from the
   screen edges, chosen in **Margin** (8 to 40 px, 12 by default). Off by default.

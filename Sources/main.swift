@@ -63,6 +63,43 @@ enum Modifier: String, CaseIterable {
 	}
 }
 
+/// Which windows the lock holds.
+enum LockMode: String, CaseIterable {
+	/// Every window.
+	case all
+	/// Only windows put in place by a window manager or by macOS tiling, see `isAligned(_:)`.
+	case aligned
+
+	var title: String {
+		switch self {
+		case .all: return localized("All windows")
+		case .aligned: return localized("Only aligned windows")
+		}
+	}
+}
+
+/// The two per-app lists of the menu. They override the lock mode.
+enum AppList: String {
+	/// Windows move freely, without the move key, even when aligned.
+	case free
+	/// Windows stay locked even when not aligned (in the Only aligned windows mode).
+	case locked
+
+	/// "exceptApps" is the list's name from before the locked list existed.
+	var key: String {
+		self == .free ? "exceptApps" : "alwaysLockedApps"
+	}
+
+	var title: String {
+		self == .free ? localized("Always free apps") : localized("Always locked apps")
+	}
+
+	var hint: String {
+		self == .free ? localized("Checked apps move without the move key")
+			: localized("Checked apps stay locked even when not aligned")
+	}
+}
+
 final class Settings {
 	private let defaults = UserDefaults.standard
 
@@ -93,10 +130,29 @@ final class Settings {
 		set { defaults.set(newValue.rawValue, forKey: "refusalSound") }
 	}
 
-	/// Bundle ids of the apps whose windows move freely, without the move key.
-	var exceptApps: Set<String> {
-		get { Set(defaults.stringArray(forKey: "exceptApps") ?? []) }
-		set { defaults.set(newValue.sorted(), forKey: "exceptApps") }
+	var lockMode: LockMode {
+		get { LockMode(rawValue: defaults.string(forKey: "lockMode") ?? "") ?? .all }
+		set { defaults.set(newValue.rawValue, forKey: "lockMode") }
+	}
+
+	/// Bundle ids of the apps in the list.
+	func apps(in list: AppList) -> Set<String> {
+		Set(defaults.stringArray(forKey: list.key) ?? [])
+	}
+
+	/// An app is in one list at most: adding it to one removes it from the other.
+	func toggle(_ id: String, in list: AppList) {
+		var apps = apps(in: list)
+		if apps.remove(id) == nil {
+			apps.insert(id)
+			let other: AppList = list == .free ? .locked : .free
+			setApps(self.apps(in: other).subtracting([id]), in: other)
+		}
+		setApps(apps, in: list)
+	}
+
+	private func setApps(_ apps: Set<String>, in list: AppList) {
+		defaults.set(apps.sorted(), forKey: list.key)
 	}
 
 	/// Keep maximized and tiled windows a margin away from the screen edges. Off for new users.
@@ -219,6 +275,50 @@ private func isAppWindow(_ info: [String: Any]) -> Bool {
 		return false
 	}
 	return appWindowLayers.contains(layer)
+}
+
+/// Largest gap a window manager leaves between a window and the screen edges.
+private let maxAlignmentGap: CGFloat = 60
+/// Two distances this close count as the same gap (window managers round frames).
+private let alignmentTolerance: CGFloat = 3
+
+/// Whether the window looks put in place by a window manager (Rectangle, Magnet, Moom...) or by
+/// macOS tiling, rather than dropped by hand: a left or right edge and the top or bottom edge are
+/// at the same distance from the screen's usable area, up to `maxAlignmentGap`.
+/// Nothing is read from those apps: only the window's frame and the screens.
+/// `frame` is in window server coordinates, origin at the top left of the main screen.
+func isAligned(_ frame: CGRect) -> Bool {
+	guard let main = NSScreen.screens.first else {
+		return false
+	}
+	let mainHeight = main.frame.height
+	// Height of the menu bar on the main screen. On another screen, visibleFrame may leave it out
+	// while window managers still keep clear of it.
+	let menuBar = main.frame.maxY - main.visibleFrame.maxY
+	var best: CGRect?
+	var bestArea: CGFloat = 0
+	for screen in NSScreen.screens {
+		let visible = screen.visibleFrame
+		let area = CGRect(x: visible.minX, y: mainHeight - visible.maxY, width: visible.width, height: visible.height)
+		let overlap = area.intersection(frame)
+		let size = overlap.isNull ? 0 : overlap.width * overlap.height
+		if size > bestArea {
+			best = area
+			bestArea = size
+		}
+	}
+	guard let area = best else {
+		return false
+	}
+	let sides = [frame.minX - area.minX, area.maxX - frame.maxX]
+	let top = frame.minY - area.minY
+	let ends = [area.maxY - frame.maxY, top, top - menuBar]
+	for side in sides where side >= -alignmentTolerance && side <= maxAlignmentGap {
+		if ends.contains(where: { abs($0 - side) <= alignmentTolerance }) {
+			return true
+		}
+	}
+	return false
 }
 
 private func windowsContaining(_ point: CGPoint) -> [TrackedWindow] {
@@ -350,15 +450,15 @@ final class DragGuard {
 	/// Bundle ids by process, so the event tap doesn't look them up at each click.
 	private var bundleIds: [pid_t: String] = [:]
 
-	private func isExcepted(_ pid: pid_t) -> Bool {
-		let excepted = settings.exceptApps
-		guard !excepted.isEmpty else {
+	private func isListed(_ pid: pid_t, in list: AppList) -> Bool {
+		let apps = settings.apps(in: list)
+		guard !apps.isEmpty else {
 			return false
 		}
 		if bundleIds[pid] == nil {
 			bundleIds[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
 		}
-		return excepted.contains(bundleIds[pid] ?? "")
+		return apps.contains(bundleIds[pid] ?? "")
 	}
 
 	func start() -> Bool {
@@ -418,10 +518,21 @@ final class DragGuard {
 			startPoint = event.location
 			lastPoint = startPoint
 			let underCursor = windowsContaining(startPoint)
-			// The clicked window is the frontmost one: its app may be on the user's except list.
-			if let front = underCursor.first, isExcepted(front.pid) {
+			// The clicked window is the frontmost one: its app may be on the user's lists.
+			if let front = underCursor.first, isListed(front.pid, in: .free) {
 				unlocked = true
 				return pass
+			}
+			// In this mode, a window dropped by hand moves freely, unless its app is always locked.
+			if settings.lockMode == .aligned, let front = underCursor.first {
+				let aligned = isAligned(front.frame)
+				let alwaysLocked = !aligned && isListed(front.pid, in: .locked)
+				let app = bundleIds[front.pid] ?? NSRunningApplication(processIdentifier: front.pid)?.bundleIdentifier ?? "?"
+				writeLog("aligned mode: \(app) at \(front.frame) is \(aligned ? "aligned" : alwaysLocked ? "always locked" : "free")")
+				if !aligned, !alwaysLocked {
+					unlocked = true
+					return pass
+				}
 			}
 			candidates = underCursor
 				.filter { !isNearEdge(startPoint, of: $0.frame) }
@@ -933,6 +1044,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		menu.addItem(toggleItem)
 		menu.addItem(item(localized("Block during the drag"), #selector(toggleBlockDuringDrag), checked: settings.blockDuringDrag))
 
+		let lockItem = NSMenuItem(title: localized("Lock"), action: nil, keyEquivalent: "")
+		let lockMenu = NSMenu()
+		for mode in LockMode.allCases {
+			let entry = item(mode.title, #selector(chooseLockMode(_:)), checked: settings.lockMode == mode)
+			entry.representedObject = mode.rawValue
+			lockMenu.addItem(entry)
+		}
+		lockMenu.addItem(.separator())
+		let alignedHint = NSMenuItem(title: localized("Aligned: same gap to a side and to the top or bottom of the screen"), action: nil, keyEquivalent: "")
+		alignedHint.isEnabled = false
+		lockMenu.addItem(alignedHint)
+		lockItem.submenu = lockMenu
+		menu.addItem(lockItem)
+
 		let modifierItem = NSMenuItem(title: localized("Move key"), action: nil, keyEquivalent: "")
 		let modifierMenu = NSMenu()
 		for modifier in Modifier.allCases {
@@ -964,12 +1089,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		shortcutItem.submenu = shortcutMenu
 		menu.addItem(shortcutItem)
 
-		// Filled each time it opens, so apps launched since show up.
-		let exceptItem = NSMenuItem(title: localized("Except apps"), action: nil, keyEquivalent: "")
-		let exceptMenu = NSMenu()
-		exceptMenu.delegate = self
-		exceptItem.submenu = exceptMenu
-		menu.addItem(exceptItem)
+		// Filled each time they open, so apps launched since show up.
+		for list in [AppList.free, .locked] {
+			let listItem = NSMenuItem(title: list.title, action: nil, keyEquivalent: "")
+			let listMenu = NSMenu()
+			listMenu.identifier = NSUserInterfaceItemIdentifier(list.rawValue)
+			listMenu.delegate = self
+			listItem.submenu = listMenu
+			menu.addItem(listItem)
+		}
 
 		let soundItem = NSMenuItem(title: localized("Refusal sound"), action: nil, keyEquivalent: "")
 		let soundMenu = NSMenu()
@@ -1071,10 +1199,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		rebuildMenu()
 	}
 
-	/// The open apps and the checked apps that are not open, sorted by name. Checked ones move freely.
+	/// An app list's menu: the open apps and the checked apps that are not open, sorted by name.
 	func menuNeedsUpdate(_ menu: NSMenu) {
+		guard let raw = menu.identifier?.rawValue, let list = AppList(rawValue: raw) else {
+			return
+		}
 		menu.removeAllItems()
-		let excepted = settings.exceptApps
+		let excepted = settings.apps(in: list)
 		var apps: [String: (name: String, icon: NSImage?)] = [:]
 		for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
 			guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else {
@@ -1091,14 +1222,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 			}
 		}
 
-		let hint = NSMenuItem(title: localized("Checked apps move without the move key"), action: nil, keyEquivalent: "")
+		let hint = NSMenuItem(title: list.hint, action: nil, keyEquivalent: "")
 		hint.isEnabled = false
 		menu.addItem(hint)
 		menu.addItem(.separator())
 		let sorted = apps.sorted { $0.value.name.localizedCaseInsensitiveCompare($1.value.name) == .orderedAscending }
 		for (id, app) in sorted {
-			let entry = item(app.name, #selector(toggleExceptApp(_:)), checked: excepted.contains(id))
-			entry.representedObject = id
+			let entry = item(app.name, #selector(toggleListedApp(_:)), checked: excepted.contains(id))
+			entry.representedObject = [list.rawValue, id]
 			if let icon = app.icon?.copy() as? NSImage {
 				icon.size = NSSize(width: 16, height: 16)
 				entry.image = icon
@@ -1107,16 +1238,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		}
 	}
 
-	@objc private func toggleExceptApp(_ sender: NSMenuItem) {
-		guard let id = sender.representedObject as? String else {
+	@objc private func toggleListedApp(_ sender: NSMenuItem) {
+		guard
+			let pair = sender.representedObject as? [String], pair.count == 2,
+			let list = AppList(rawValue: pair[0])
+		else {
 			return
 		}
-		var excepted = settings.exceptApps
-		if excepted.remove(id) == nil {
-			excepted.insert(id)
+		settings.toggle(pair[1], in: list)
+		for list in [AppList.free, .locked] {
+			writeLog("\(list.rawValue) apps: \(settings.apps(in: list).sorted().joined(separator: ", "))")
 		}
-		settings.exceptApps = excepted
-		writeLog("except apps: \(excepted.sorted().joined(separator: ", "))")
 	}
 
 	@objc private func changeShortcut() {
@@ -1171,6 +1303,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 	@objc private func toggleBlockDuringDrag() {
 		settings.blockDuringDrag.toggle()
+		rebuildMenu()
+	}
+
+	@objc private func chooseLockMode(_ sender: NSMenuItem) {
+		if let raw = sender.representedObject as? String, let mode = LockMode(rawValue: raw) {
+			settings.lockMode = mode
+			writeLog("lock mode: \(mode.rawValue)")
+		}
 		rebuildMenu()
 	}
 

@@ -63,26 +63,12 @@ enum Modifier: String, CaseIterable {
 	}
 }
 
-/// Which windows the lock holds.
-enum LockMode: String, CaseIterable {
-	/// Every window.
-	case all
-	/// Only windows put in place by a window manager or by macOS tiling, see `isAligned(_:)`.
-	case aligned
-
-	var title: String {
-		switch self {
-		case .all: return localized("All windows")
-		case .aligned: return localized("Only aligned windows")
-		}
-	}
-}
-
-/// The two per-app lists of the menu. They override the lock mode.
+/// The two per-app lists of the menu. They override the saved places, which otherwise decide:
+/// a window exactly at its saved place is locked, anywhere else it moves freely.
 enum AppList: String {
-	/// Windows move freely, without the move key, even when aligned.
+	/// Windows move freely, without the move key, even at their saved place.
 	case free
-	/// Windows stay locked even when not aligned (in the Only aligned windows mode).
+	/// Windows stay locked even away from their saved place, or without one.
 	case locked
 
 	/// "exceptApps" is the list's name from before the locked list existed.
@@ -96,7 +82,7 @@ enum AppList: String {
 
 	var hint: String {
 		self == .free ? localized("Checked apps move without the move key")
-			: localized("Checked apps stay locked even when not aligned")
+			: localized("Checked apps stay locked even away from their saved place")
 	}
 }
 
@@ -128,11 +114,6 @@ final class Settings {
 	var refusalSound: RefusalSound {
 		get { RefusalSound(rawValue: defaults.string(forKey: "refusalSound") ?? "") ?? .denied }
 		set { defaults.set(newValue.rawValue, forKey: "refusalSound") }
-	}
-
-	var lockMode: LockMode {
-		get { LockMode(rawValue: defaults.string(forKey: "lockMode") ?? "") ?? .all }
-		set { defaults.set(newValue.rawValue, forKey: "lockMode") }
 	}
 
 	/// Bundle ids of the apps in the list.
@@ -277,48 +258,22 @@ private func isAppWindow(_ info: [String: Any]) -> Bool {
 	return appWindowLayers.contains(layer)
 }
 
-/// Largest gap a window manager leaves between a window and the screen edges.
-private let maxAlignmentGap: CGFloat = 60
-/// Two distances this close count as the same gap (window managers round frames).
-private let alignmentTolerance: CGFloat = 3
+/// Whether a process is an app the user works in. Tools such as JankyBorders (`borders`) draw
+/// click-through overlay windows over every window, from a process that is not an app:
+/// these must not be taken for the clicked window.
+private var isUserAppCache: [pid_t: Bool] = [:]
 
-/// Whether the window looks put in place by a window manager (Rectangle, Magnet, Moom...) or by
-/// macOS tiling, rather than dropped by hand: a left or right edge and the top or bottom edge are
-/// at the same distance from the screen's usable area, up to `maxAlignmentGap`.
-/// Nothing is read from those apps: only the window's frame and the screens.
-/// `frame` is in window server coordinates, origin at the top left of the main screen.
-func isAligned(_ frame: CGRect) -> Bool {
-	guard let main = NSScreen.screens.first else {
+private func isUserApp(_ pid: pid_t) -> Bool {
+	if let known = isUserAppCache[pid] {
+		return known
+	}
+	guard let app = NSRunningApplication(processIdentifier: pid) else {
+		// Not known yet, or not an app: don't remember, it may be an app that just started.
 		return false
 	}
-	let mainHeight = main.frame.height
-	// Height of the menu bar on the main screen. On another screen, visibleFrame may leave it out
-	// while window managers still keep clear of it.
-	let menuBar = main.frame.maxY - main.visibleFrame.maxY
-	var best: CGRect?
-	var bestArea: CGFloat = 0
-	for screen in NSScreen.screens {
-		let visible = screen.visibleFrame
-		let area = CGRect(x: visible.minX, y: mainHeight - visible.maxY, width: visible.width, height: visible.height)
-		let overlap = area.intersection(frame)
-		let size = overlap.isNull ? 0 : overlap.width * overlap.height
-		if size > bestArea {
-			best = area
-			bestArea = size
-		}
-	}
-	guard let area = best else {
-		return false
-	}
-	let sides = [frame.minX - area.minX, area.maxX - frame.maxX]
-	let top = frame.minY - area.minY
-	let ends = [area.maxY - frame.maxY, top, top - menuBar]
-	for side in sides where side >= -alignmentTolerance && side <= maxAlignmentGap {
-		if ends.contains(where: { abs($0 - side) <= alignmentTolerance }) {
-			return true
-		}
-	}
-	return false
+	let isApp = app.activationPolicy != .prohibited && app.bundleIdentifier != nil
+	isUserAppCache[pid] = isApp
+	return isApp
 }
 
 private func windowsContaining(_ point: CGPoint) -> [TrackedWindow] {
@@ -336,7 +291,8 @@ private func windowsContaining(_ point: CGPoint) -> [TrackedWindow] {
 			let id = info[kCGWindowNumber as String] as? CGWindowID,
 			let bounds = info[kCGWindowBounds as String] as? NSDictionary,
 			let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
-			frame.contains(point)
+			frame.contains(point),
+			isUserApp(pid)
 		else {
 			continue
 		}
@@ -437,8 +393,12 @@ final class DragGuard {
 	private let titleBandHeight: CGFloat = 60
 	private let systemWide = AXUIElementCreateSystemWide()
 
-	init(settings: Settings) {
+	/// Only a window exactly at its saved place is locked.
+	private let placements: PlacementStore
+
+	init(settings: Settings, placements: PlacementStore) {
 		self.settings = settings
+		self.placements = placements
 		// The hit test runs inside the event tap: never wait long for a busy app.
 		AXUIElementSetMessagingTimeout(systemWide, 0.05)
 	}
@@ -450,15 +410,18 @@ final class DragGuard {
 	/// Bundle ids by process, so the event tap doesn't look them up at each click.
 	private var bundleIds: [pid_t: String] = [:]
 
+	private func bundleId(of pid: pid_t) -> String {
+		if let id = bundleIds[pid] {
+			return id
+		}
+		let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+		bundleIds[pid] = id
+		return id
+	}
+
 	private func isListed(_ pid: pid_t, in list: AppList) -> Bool {
 		let apps = settings.apps(in: list)
-		guard !apps.isEmpty else {
-			return false
-		}
-		if bundleIds[pid] == nil {
-			bundleIds[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
-		}
-		return apps.contains(bundleIds[pid] ?? "")
+		return !apps.isEmpty && apps.contains(bundleId(of: pid))
 	}
 
 	func start() -> Bool {
@@ -523,13 +486,14 @@ final class DragGuard {
 				unlocked = true
 				return pass
 			}
-			// In this mode, a window dropped by hand moves freely, unless its app is always locked.
-			if settings.lockMode == .aligned, let front = underCursor.first {
-				let aligned = isAligned(front.frame)
-				let alwaysLocked = !aligned && isListed(front.pid, in: .locked)
-				let app = bundleIds[front.pid] ?? NSRunningApplication(processIdentifier: front.pid)?.bundleIdentifier ?? "?"
-				writeLog("aligned mode: \(app) at \(front.frame) is \(aligned ? "aligned" : alwaysLocked ? "always locked" : "free")")
-				if !aligned, !alwaysLocked {
+			// Only a window exactly at its saved place is locked: anywhere else, or without a saved
+			// place, it moves freely, unless its app is always locked.
+			if let front = underCursor.first {
+				let app = bundleId(of: front.pid)
+				let inPlace = placements.isAtSavedPlace(bundleID: app, pid: front.pid, frame: front.frame)
+				let alwaysLocked = !inPlace && isListed(front.pid, in: .locked)
+				writeLog("\(app) at \(front.frame) is \(inPlace ? "at its saved place" : alwaysLocked ? "always locked" : "free")")
+				if !inPlace, !alwaysLocked {
 					unlocked = true
 					return pass
 				}
@@ -952,7 +916,9 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	private let settings = Settings()
-	private lazy var dragGuard = DragGuard(settings: settings)
+	/// The saved places, the lock holds only windows exactly at theirs.
+	private let placements = PlacementController()
+	private lazy var dragGuard = DragGuard(settings: settings, placements: placements.store)
 	private var statusItem: NSStatusItem!
 	private var permissionTimer: Timer?
 	private lazy var hotKey = HotKey { [weak self] in
@@ -982,6 +948,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 		registerShortcut()
+		placements.start()
 		rebuildMenu()
 		startWhenTrusted(prompt: true)
 		// No requestAccess(): startWhenTrusted already asks, and the margins start by themselves
@@ -993,6 +960,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		margins.start()
 	}
 
+	/// Opening the app again from the Finder or Spotlight shows the windows and their saved places.
+	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+		placements.showPlacesWindow()
+		return false
+	}
+
 	private func registerShortcut() {
 		shortcutActive = hotKey.register(settings.toggleShortcut)
 	}
@@ -1002,6 +975,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		if AXIsProcessTrustedWithOptions(options), dragGuard.start() {
 			permissionTimer?.invalidate()
 			permissionTimer = nil
+			placements.accessGranted()
 			rebuildMenu()
 			return
 		}
@@ -1015,6 +989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 			if AXIsProcessTrusted(), self.dragGuard.start() {
 				self.permissionTimer?.invalidate()
 				self.permissionTimer = nil
+				self.placements.accessGranted()
 				self.rebuildMenu()
 			}
 		}
@@ -1044,19 +1019,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		menu.addItem(toggleItem)
 		menu.addItem(item(localized("Block during the drag"), #selector(toggleBlockDuringDrag), checked: settings.blockDuringDrag))
 
-		let lockItem = NSMenuItem(title: localized("Lock"), action: nil, keyEquivalent: "")
-		let lockMenu = NSMenu()
-		for mode in LockMode.allCases {
-			let entry = item(mode.title, #selector(chooseLockMode(_:)), checked: settings.lockMode == mode)
-			entry.representedObject = mode.rawValue
-			lockMenu.addItem(entry)
-		}
-		lockMenu.addItem(.separator())
-		let alignedHint = NSMenuItem(title: localized("Aligned: same gap to a side and to the top or bottom of the screen"), action: nil, keyEquivalent: "")
-		alignedHint.isEnabled = false
-		lockMenu.addItem(alignedHint)
-		lockItem.submenu = lockMenu
-		menu.addItem(lockItem)
+		menu.addItem(.separator())
+		placements.menuItems().forEach(menu.addItem)
+		menu.addItem(.separator())
 
 		let modifierItem = NSMenuItem(title: localized("Move key"), action: nil, keyEquivalent: "")
 		let modifierMenu = NSMenu()
@@ -1303,14 +1268,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 	@objc private func toggleBlockDuringDrag() {
 		settings.blockDuringDrag.toggle()
-		rebuildMenu()
-	}
-
-	@objc private func chooseLockMode(_ sender: NSMenuItem) {
-		if let raw = sender.representedObject as? String, let mode = LockMode(rawValue: raw) {
-			settings.lockMode = mode
-			writeLog("lock mode: \(mode.rawValue)")
-		}
 		rebuildMenu()
 	}
 

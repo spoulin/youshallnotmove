@@ -1,4 +1,4 @@
-/* French menu texts. Keys are the English texts used in Sources/main.swift. */
+/* French menu texts. Keys are the English texts used in Sources/*.swift. */
 
 "Waiting for Accessibility access…" = "En attente de l’accès Accessibilité…";
 "Open Settings › Accessibility" = "Ouvrir Réglages › Accessibilité";
@@ -38,10 +38,64 @@
 "%d px" = "%d px";
 "Margins handled by %@" = "Marges gérées par %@";
 "Margins need Accessibility access" = "Les marges ont besoin de l’accès Accessibilité";
-"Lock" = "Bloquer";
-"All windows" = "Toutes les fenêtres";
-"Only aligned windows" = "Seulement les fenêtres alignées";
-"Aligned: same gap to a side and to the top or bottom of the screen" = "Alignée : même écart à un côté et au haut ou au bas de l’écran";
 "Always free apps" = "Apps toujours libres";
 "Always locked apps" = "Apps toujours bloquées";
-"Checked apps stay locked even when not aligned" = "Les apps cochées restent bloquées même non alignées";
+"Checked apps stay locked even away from their saved place" = "Les apps cochées restent bloquées même hors de leur place mémorisée";
+
+/* Saved places */
+"main screen" = "écran principal";
+"%@, %@×%@ at (%@, %@)" = "%@, %@×%@ à (%@, %@)";
+"%@ — title “%@”" = "%@ — titre « %@ »";
+"%@ — screen missing, skipped" = "%@ — écran absent, ignorée";
+"Windows and Saved Places…" = "Fenêtres et places mémorisées…";
+"Saved Places" = "Places mémorisées";
+"A window at its saved place is locked; elsewhere it moves freely" = "Une fenêtre à sa place mémorisée est bloquée ; ailleurs, elle bouge librement";
+"Save the Place of “%@”" = "Mémoriser la place de « %@ »";
+"Put “%@” Back in Place" = "Remettre « %@ » à sa place";
+"Click a window, then come back here" = "Cliquez une fenêtre, puis revenez ici";
+"Put All Windows Back in Place" = "Remettre toutes les fenêtres à leur place";
+"No saved places" = "Aucune place mémorisée";
+"Edit Saved Places File…" = "Modifier le fichier des places…";
+"Reload Saved Places" = "Recharger les places";
+"Enabled" = "Activée";
+"At App Launch Only" = "Au lancement de l’app seulement";
+"Every New Window" = "Chaque nouvelle fenêtre";
+"Skip When “%@” Is Not Connected" = "Ignorer si « %@ » n’est pas branché";
+"Put Back Now" = "Remettre à sa place maintenant";
+"Replace with Current Position" = "Remplacer par la position actuelle";
+"Filter by Window Title…" = "Filtrer par titre de fenêtre…";
+"Delete" = "Supprimer";
+"No window found for “%@”." = "Aucune fenêtre trouvée pour « %@ ».";
+"“%@” is not open." = "« %@ » n’est pas ouverte.";
+"Filter “%@” by title" = "Filtrer « %@ » par titre";
+"The saved place only applies to windows whose title contains this text. Leave empty for all windows." = "La place ne s’applique qu’aux fenêtres dont le titre contient ce texte. Laissez vide pour toutes les fenêtres.";
+"OK" = "OK";
+"Cancel" = "Annuler";
+"The saved places file is invalid" = "Le fichier des places est invalide";
+"Accessibility access is needed to move windows." = "L’accès Accessibilité est nécessaire pour déplacer les fenêtres.";
+
+/* Windows and Saved Places window */
+"Windows and Saved Places" = "Fenêtres et places mémorisées";
+"Check the windows whose current position you want to save. A window at its saved place is locked." = "Cochez les fenêtres dont vous voulez mémoriser la position actuelle. Une fenêtre à sa place mémorisée est bloquée.";
+"Refresh" = "Actualiser";
+"No open windows" = "Aucune fenêtre ouverte";
+"In place, locked" = "À sa place, bloquée";
+"Moved" = "Déplacée";
+"No saved place" = "Aucune place";
+"Screen missing" = "Écran absent";
+"Saved place (hover)" = "Place mémorisée (survol)";
+"Now: %@" = "Maintenant : %@";
+"Saved: %@" = "Mémorisée : %@";
+"Put Back" = "Replacer";
+"Put this window back at its saved place" = "Remettre cette fenêtre à sa place mémorisée";
+"Put all moved windows back at their saved place" = "Remettre toutes les fenêtres déplacées à leur place mémorisée";
+"Check Moved Windows" = "Cocher les fenêtres déplacées";
+"Uncheck All" = "Tout décocher";
+"Put the Moved Windows Back" = "Replacer les fenêtres déplacées";
+"Put the Moved Window Back" = "Replacer la fenêtre déplacée";
+"Put the %d Moved Windows Back" = "Replacer les %d fenêtres déplacées";
+"Save" = "Mémoriser";
+"Save 1 Position" = "Mémoriser 1 position";
+"Save %d Positions" = "Mémoriser %d positions";
+"%d position saved" = "%d position mémorisée";
+"%d positions saved" = "%d positions mémorisées";

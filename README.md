@@ -13,10 +13,14 @@ For macOS 13 or later, on Apple silicon and Intel Macs. See [Install](#install).
 A macOS menu bar app that keeps your windows where you put them.
 
 A click on a title bar with a shaky hand moves the window by one or two pixels.
-YouShallNotMove blocks window drags unless you hold a modifier key (⌘ by default).
+YouShallNotMove saves a place for each app's windows, puts them there when the app starts,
+and blocks window drags while a window is at its saved place, unless you hold a modifier key
+(⌘ by default). Away from its saved place, a window moves freely.
 
 ## How it works
 
+- A window is locked only when it is exactly at its saved place (4 px of tolerance).
+  A window away from its saved place, or of an app without one, moves freely.
 - An event tap watches left mouse clicks and drags.
 - Click on a native title bar or an empty toolbar area: the mouse-down is held back.
   - Released within 4 px: the click is replayed, so the window still activates.
@@ -101,18 +105,34 @@ git push origin v1.0.0
   - It needs ⌘, ⌥ or ⌃ with a key, or a function key alone.
   - A short sound tells whether the lock is now on (Tink) or off (Pop).
 - **Block during the drag**: block as described above, or only snap the window back on release.
-- **Lock**: which windows are held.
-  - **All windows**: every window.
-  - **Only aligned windows**: only windows put in place by a window manager or by macOS tiling.
-    A window dropped by hand moves freely.
-  - A window is aligned when a side (left or right) and the top or bottom are at the same
-    distance from the screen edges, 60 px at most.
-  - Nothing is read from the window manager: it works with any of them, or with none.
-  - Moving an aligned window with the move key frees it, until it is aligned again.
-- **Move key**: ⌘, ⌥, ⌃ or ⇧.
-- **Always free apps**: the windows of a checked app move freely, without the move key, even when aligned.
-- **Always locked apps**: in the Only aligned windows mode, the windows of a checked app stay locked
-  even when not aligned.
+- **Windows and Saved Places…**: a window with all the screens to scale and every open window
+  on them, in their stacking order, and the list of these windows.
+  - Each window shows whether it is **In place, locked**, **Moved**, without a saved place, or
+    whether its saved place's screen is missing. Hover a moved window to see its saved place.
+  - Check windows, then **Save** keeps their current position as their saved place.
+    **Check Moved Windows** checks those that moved.
+  - **Put Back** puts one window back at its saved place, where it is locked again; the button at
+    the bottom puts all the moved windows back.
+  - Opening YouShallNotMove again from the Finder or Spotlight also shows this window.
+- **Saved Places**:
+  - **Save the Place of “App”**: the current position of the last app's window becomes its saved place.
+  - **Put “App” Back in Place**, **Put All Windows Back in Place**.
+  - One submenu per saved place:
+    - **At App Launch Only** (the default) or **Every New Window**: when the place is applied.
+    - **Skip When “Screen” Is Not Connected**: without that screen, the window opens where macOS
+      puts it. Unchecked, it goes to another screen with the same proportions.
+    - **Filter by Window Title…**: only windows whose title contains a text, for apps whose
+      windows each need their own place.
+    - **Put Back Now**, **Replace with Current Position**, **Delete**.
+  - Places are stored as fractions of the screen's usable area, with the screen's name, in
+    `~/Library/Application Support/YouShallNotMove/placements.json` (**Edit Saved Places File…**).
+    The places of Placeur, the app this comes from, are imported on first launch.
+- **Move key**: ⌘, ⌥, ⌃ or ⇧. Moving a window at its saved place with this key frees it, until it
+  is back at its saved place.
+- **Always free apps**: the windows of a checked app move freely, without the move key, even at
+  their saved place.
+- **Always locked apps**: the windows of a checked app stay locked even away from their saved place,
+  or without one.
   - Both menus list the open apps, and the checked apps that are not open.
   - An app is in one list at most: checking it in one list unchecks it in the other.
 - **Refusal sound**: the sound played when a move is refused, and its volume. Choosing one plays it.

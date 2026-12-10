@@ -271,7 +271,15 @@ private func isUserApp(_ pid: pid_t) -> Bool {
 		// Not known yet, or not an app: don't remember, it may be an app that just started.
 		return false
 	}
-	let isApp = app.activationPolicy != .prohibited && app.bundleIdentifier != nil
+	guard app.bundleIdentifier != nil else {
+		// A plain executable with a Dock icon, like the Android emulator. Not remembered when it
+		// has none: it may get it a moment after it starts.
+		if app.appID != nil {
+			isUserAppCache[pid] = true
+		}
+		return app.appID != nil
+	}
+	let isApp = app.activationPolicy != .prohibited
 	isUserAppCache[pid] = isApp
 	return isApp
 }
@@ -414,7 +422,7 @@ final class DragGuard {
 		if let id = bundleIds[pid] {
 			return id
 		}
-		let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+		let id = NSRunningApplication(processIdentifier: pid)?.appID ?? ""
 		bundleIds[pid] = id
 		return id
 	}
@@ -1173,7 +1181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		let excepted = settings.apps(in: list)
 		var apps: [String: (name: String, icon: NSImage?)] = [:]
 		for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-			guard let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier else {
+			guard let id = app.appID, id != Bundle.main.bundleIdentifier else {
 				continue
 			}
 			apps[id] = (app.localizedName ?? id, app.icon)

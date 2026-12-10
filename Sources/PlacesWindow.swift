@@ -55,7 +55,7 @@ struct WindowInfo: Identifiable {
 	var depth = Int.max
 
 	var appName: String {
-		app.localizedName ?? app.bundleIdentifier ?? "?"
+		app.localizedName ?? app.appID ?? "?"
 	}
 
 	/// Windows with the same key save into the same place, so only one of them can be checked.
@@ -84,17 +84,17 @@ final class PlacesModel: ObservableObject {
 		let order = Self.stackingOrder()
 		var list: [WindowInfo] = []
 		for app in NSWorkspace.shared.runningApplications
-		where app.activationPolicy == .regular && app.processIdentifier != ownPid && app.bundleIdentifier != nil {
+		where app.activationPolicy == .regular && app.processIdentifier != ownPid && app.appID != nil {
 			for (index, window) in WindowPlacer.windows(of: app.processIdentifier).enumerated() {
 				guard
-					WindowPlacer.isStandardWindow(window), !WindowPlacer.isMinimized(window), !WindowPlacer.isFullScreen(window),
+					WindowPlacer.isPlaceable(window, of: app), !WindowPlacer.isMinimized(window), !WindowPlacer.isFullScreen(window),
 					let frame = WindowPlacer.frame(of: window),
 					let current = WindowPlacer.capture(window: window, app: app)
 				else {
 					continue
 				}
 				let title = WindowPlacer.title(of: window) ?? ""
-				let placement = store.placement(for: app.bundleIdentifier, title: title)
+				let placement = store.placement(for: app.appID, title: title)
 				let target = placement.flatMap(WindowPlacer.targetFrame)
 				let status: WindowStatus
 				if placement == nil {

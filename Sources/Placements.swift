@@ -15,6 +15,7 @@ enum PlacementTrigger: String, Codable {
 /// A window exactly at its saved place is locked; anywhere else it moves freely.
 struct Placement: Codable, Identifiable {
 	var id = UUID()
+	/// The app's `appID`: its bundle id, or its executable's name when it has none.
 	var bundleID: String
 	var appName: String
 	/// Only windows whose title contains this text. Empty or nil: any window of the app.

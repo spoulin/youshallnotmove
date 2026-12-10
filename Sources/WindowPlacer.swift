@@ -1,6 +1,23 @@
 import AppKit
 import ApplicationServices
 
+extension NSRunningApplication {
+	/// What saved places and app lists know an app by: its bundle id, or the name of its executable
+	/// for an app that isn't in a bundle, like the Android emulator (`qemu-system-aarch64`).
+	/// nil for a background process without a bundle id.
+	var appID: String? {
+		if let bundleIdentifier {
+			return bundleIdentifier
+		}
+		return activationPolicy == .regular ? executableURL?.lastPathComponent : nil
+	}
+
+	static func running(appID: String) -> NSRunningApplication? {
+		runningApplications(withBundleIdentifier: appID).first
+			?? NSWorkspace.shared.runningApplications.first { $0.appID == appID }
+	}
+}
+
 /// Reads and moves windows of other apps through Accessibility, for the saved places.
 /// Frames here are in AppKit coordinates (origin at the bottom left of the main screen, y up).
 /// Accessibility and the window server use the top left of the main screen, y down.
@@ -23,9 +40,18 @@ enum WindowPlacer {
 		attribute(window, kAXTitleAttribute)
 	}
 
-	static func isStandardWindow(_ window: AXUIElement) -> Bool {
+	/// Whether the window can have a saved place: a standard window. A plain executable, like the
+	/// Android emulator, may show its main window as a dialog: its title tells it from tool bars.
+	static func isPlaceable(_ window: AXUIElement, of app: NSRunningApplication) -> Bool {
 		let subrole: String? = attribute(window, kAXSubroleAttribute)
-		return subrole == kAXStandardWindowSubrole
+		if subrole == kAXStandardWindowSubrole {
+			return true
+		}
+		return app.bundleIdentifier == nil && subrole == kAXDialogSubrole && !(title(of: window) ?? "").isEmpty
+	}
+
+	static func placeableWindows(of app: NSRunningApplication) -> [AXUIElement] {
+		windows(of: app.processIdentifier).filter { isPlaceable($0, of: app) }
 	}
 
 	static func isMinimized(_ window: AXUIElement) -> Bool {
@@ -48,9 +74,14 @@ enum WindowPlacer {
 		return list ?? []
 	}
 
-	static func focusedWindow(of pid: pid_t) -> AXUIElement? {
+	static func focusedWindow(of runningApp: NSRunningApplication) -> AXUIElement? {
+		let pid = runningApp.processIdentifier
 		let app = AXUIElementCreateApplication(pid)
 		if let window: AXUIElement = attribute(app, kAXFocusedWindowAttribute) {
+			// The emulator's tool bar can have the focus: its place is the one of the main window.
+			if runningApp.bundleIdentifier == nil, !isPlaceable(window, of: runningApp) {
+				return placeableWindows(of: runningApp).first
+			}
 			return window
 		}
 		if let window: AXUIElement = attribute(app, kAXMainWindowAttribute) {
@@ -143,13 +174,13 @@ enum WindowPlacer {
 
 	/// A saved place made from where the window is now.
 	static func capture(window: AXUIElement, app: NSRunningApplication) -> Placement? {
-		guard let frame = frame(of: window), let screen = screen(containing: frame) else {
+		guard let appID = app.appID, let frame = frame(of: window), let screen = screen(containing: frame) else {
 			return nil
 		}
 		let visible = screen.visibleFrame
 		return Placement(
-			bundleID: app.bundleIdentifier ?? "",
-			appName: app.localizedName ?? app.bundleIdentifier ?? "?",
+			bundleID: appID,
+			appName: app.localizedName ?? appID,
 			screen: screen.localizedName,
 			x: (frame.minX - visible.minX) / visible.width,
 			// From the top of the screen, which is how people think about it.

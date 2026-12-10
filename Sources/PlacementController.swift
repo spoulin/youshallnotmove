@@ -65,7 +65,7 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		if let app = lastApp, !app.isTerminated {
 			let name = app.localizedName ?? "?"
 			menu.addItem(item(String(format: localized("Save the Place of “%@”"), name), #selector(saveFrontWindow)))
-			if store.hasPlacement(for: app.bundleIdentifier) {
+			if store.hasPlacement(for: app.appID) {
 				menu.addItem(item(String(format: localized("Put “%@” Back in Place"), name), #selector(putBackFrontApp)))
 			}
 		} else {
@@ -136,7 +136,7 @@ final class PlacementController: NSObject, NSMenuDelegate {
 			return
 		}
 		guard
-			let window = WindowPlacer.focusedWindow(of: app.processIdentifier),
+			let window = WindowPlacer.focusedWindow(of: app),
 			let placement = WindowPlacer.capture(window: window, app: app)
 		else {
 			return alert(String(format: localized("No window found for “%@”."), app.localizedName ?? "?"))
@@ -149,8 +149,8 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		guard let app = lastApp, hasAccess() else {
 			return
 		}
-		for window in WindowPlacer.windows(of: app.processIdentifier) where WindowPlacer.isStandardWindow(window) {
-			if let placement = store.placement(for: app.bundleIdentifier, title: WindowPlacer.title(of: window)) {
+		for window in WindowPlacer.placeableWindows(of: app) {
+			if let placement = store.placement(for: app.appID, title: WindowPlacer.title(of: window)) {
 				WindowPlacer.apply(placement, to: window)
 			}
 		}
@@ -197,10 +197,10 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		else {
 			return
 		}
-		guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: placement.bundleID).first else {
+		guard let app = NSRunningApplication.running(appID: placement.bundleID) else {
 			return alert(String(format: localized("“%@” is not open."), placement.appName))
 		}
-		let windows = WindowPlacer.windows(of: app.processIdentifier).filter(WindowPlacer.isStandardWindow)
+		let windows = WindowPlacer.placeableWindows(of: app)
 		let window = windows.first { placement.matches(bundleID: placement.bundleID, title: WindowPlacer.title(of: $0)) }
 			?? windows.first
 		guard let window, let current = WindowPlacer.capture(window: window, app: app) else {

@@ -124,6 +124,8 @@ git push origin v1.0.0
     - **Filter by Window Title…**: only windows whose title contains a text, for apps whose
       windows each need their own place.
     - **Put Back Now**, **Replace with Current Position**, **Delete**.
+  - An app that isn't in a bundle, like the Android emulator, is known by its executable's name
+    (`qemu-system-aarch64`). All emulators share it: filter by title to give each one its place.
   - Places are stored as fractions of the screen's usable area, with the screen's name, in
     `~/Library/Application Support/YouShallNotMove/placements.json` (**Edit Saved Places File…**).
     The places of Placeur, the app this comes from, are imported on first launch.

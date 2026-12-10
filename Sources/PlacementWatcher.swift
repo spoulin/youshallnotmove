@@ -40,7 +40,7 @@ final class PlacementWatcher {
 	/// Called when the places change and when Accessibility access arrives.
 	func refresh() {
 		for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-			if store.hasPlacement(for: app.bundleIdentifier) {
+			if store.hasPlacement(for: app.appID) {
 				if observers[app.processIdentifier] == nil {
 					attach(app, attempt: 0)
 				}
@@ -55,7 +55,7 @@ final class PlacementWatcher {
 	private func attach(_ app: NSRunningApplication, attempt: Int) {
 		let pid = app.processIdentifier
 		guard AXIsProcessTrusted(), !app.isTerminated, observers[pid] == nil,
-		      store.hasPlacement(for: app.bundleIdentifier) else {
+		      store.hasPlacement(for: app.appID) else {
 			return
 		}
 		var created: AXObserver?
@@ -90,14 +90,16 @@ final class PlacementWatcher {
 
 	fileprivate func windowAppeared(_ window: AXUIElement, pid: pid_t) {
 		let atLaunch = launchedAt[pid].map { Date().timeIntervalSince($0) < Self.launchWindow } ?? false
-		let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+		guard let app = NSRunningApplication(processIdentifier: pid) else {
+			return
+		}
 		for delay in Self.retryDelays {
 			DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-				guard let self, WindowPlacer.isStandardWindow(window) else {
+				guard let self, WindowPlacer.isPlaceable(window, of: app) else {
 					return
 				}
 				// The title is often empty at first, so match it each time.
-				guard let placement = self.store.placement(for: bundleID, title: WindowPlacer.title(of: window)),
+				guard let placement = self.store.placement(for: app.appID, title: WindowPlacer.title(of: window)),
 				      placement.trigger == .everyWindow || atLaunch else {
 					return
 				}
@@ -113,8 +115,8 @@ final class PlacementWatcher {
 	/// Puts every window of the running apps back at its saved place, or only those of one place.
 	func applyAll(only id: UUID? = nil) {
 		for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-			for window in WindowPlacer.windows(of: app.processIdentifier) where WindowPlacer.isStandardWindow(window) {
-				guard let placement = store.placement(for: app.bundleIdentifier, title: WindowPlacer.title(of: window)) else {
+			for window in WindowPlacer.placeableWindows(of: app) {
+				guard let placement = store.placement(for: app.appID, title: WindowPlacer.title(of: window)) else {
 					continue
 				}
 				if let id, placement.id != id {

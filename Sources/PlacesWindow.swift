@@ -55,7 +55,7 @@ struct WindowInfo: Identifiable {
 	var depth = Int.max
 
 	var appName: String {
-		app.localizedName ?? app.appID ?? "?"
+		app.displayName
 	}
 
 	/// Windows with the same key save into the same place, so only one of them can be checked.

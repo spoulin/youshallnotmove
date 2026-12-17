@@ -63,7 +63,7 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		menu.addItem(.separator())
 
 		if let app = lastApp, !app.isTerminated {
-			let name = app.localizedName ?? "?"
+			let name = app.displayName
 			menu.addItem(item(String(format: localized("Save the Place of “%@”"), name), #selector(saveFrontWindow)))
 			if store.hasPlacement(for: app.appID) {
 				menu.addItem(item(String(format: localized("Put “%@” Back in Place"), name), #selector(putBackFrontApp)))
@@ -80,9 +80,48 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		for placement in store.placements {
 			menu.addItem(placementItem(placement))
 		}
+		let unplaced = openAppsWithoutPlace()
+		if !unplaced.isEmpty {
+			menu.addItem(.separator())
+			menu.addItem(note(localized("Open, without a saved place: click to save it")))
+			for app in unplaced {
+				let entry = item(app.displayName, #selector(saveOpenApp(_:)))
+				entry.representedObject = app
+				menu.addItem(entry)
+			}
+		}
 		menu.addItem(.separator())
 		menu.addItem(item(localized("Edit Saved Places File…"), #selector(openFile)))
 		menu.addItem(item(localized("Reload Saved Places"), #selector(reload)))
+	}
+
+	/// Open apps that have a window to save and no place yet, even a disabled one.
+	private func openAppsWithoutPlace() -> [NSRunningApplication] {
+		let placed = Set(store.placements.map(\.bundleID))
+		var seen = Set<String>()
+		return NSWorkspace.shared.runningApplications
+			.filter { app in
+				guard
+					app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+					let id = app.appID, !placed.contains(id), windowToSave(of: app) != nil
+				else {
+					return false
+				}
+				// Two emulators share the same id, so the same place.
+				return seen.insert(id).inserted
+			}
+			.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+	}
+
+	/// The focused window of the app when it can have a place, else its first one that can.
+	private func windowToSave(of app: NSRunningApplication) -> AXUIElement? {
+		// The timeout keeps a busy app from holding the menu back.
+		let windows = WindowPlacer.placeableWindows(of: app, timeout: 0.1)
+			.filter { !WindowPlacer.isMinimized($0) && !WindowPlacer.isFullScreen($0) }
+		guard windows.count > 1, let focused = WindowPlacer.focusedWindow(of: app) else {
+			return windows.first
+		}
+		return windows.first { CFEqual($0, focused) } ?? windows.first
 	}
 
 	private func placementItem(_ placement: Placement) -> NSMenuItem {
@@ -135,11 +174,18 @@ final class PlacementController: NSObject, NSMenuDelegate {
 		guard let app = lastApp, hasAccess() else {
 			return
 		}
-		guard
-			let window = WindowPlacer.focusedWindow(of: app),
-			let placement = WindowPlacer.capture(window: window, app: app)
-		else {
-			return alert(String(format: localized("No window found for “%@”."), app.localizedName ?? "?"))
+		save(WindowPlacer.focusedWindow(of: app), of: app)
+	}
+
+	@objc private func saveOpenApp(_ sender: NSMenuItem) {
+		if let app = sender.representedObject as? NSRunningApplication, hasAccess() {
+			save(windowToSave(of: app), of: app)
+		}
+	}
+
+	private func save(_ window: AXUIElement?, of app: NSRunningApplication) {
+		guard let window, let placement = WindowPlacer.capture(window: window, app: app) else {
+			return alert(String(format: localized("No window found for “%@”."), app.displayName))
 		}
 		store.upsert(placement)
 		writeLog("saved places: saved \(placement.appName) at \(placement.placementText)")

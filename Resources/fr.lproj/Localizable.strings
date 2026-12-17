@@ -54,6 +54,7 @@
 "Put “%@” Back in Place" = "Remettre « %@ » à sa place";
 "Click a window, then come back here" = "Cliquez une fenêtre, puis revenez ici";
 "Put All Windows Back in Place" = "Remettre toutes les fenêtres à leur place";
+"Open, without a saved place: click to save it" = "Ouvertes, sans place mémorisée : cliquez pour la mémoriser";
 "No saved places" = "Aucune place mémorisée";
 "Edit Saved Places File…" = "Modifier le fichier des places…";
 "Reload Saved Places" = "Recharger les places";

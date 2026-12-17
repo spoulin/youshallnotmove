@@ -1184,7 +1184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 			guard let id = app.appID, id != Bundle.main.bundleIdentifier else {
 				continue
 			}
-			apps[id] = (app.localizedName ?? id, app.icon)
+			apps[id] = (app.displayName, app.icon)
 		}
 		for id in excepted where apps[id] == nil {
 			if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {

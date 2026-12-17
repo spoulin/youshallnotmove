@@ -117,6 +117,7 @@ git push origin v1.0.0
 - **Saved Places**:
   - **Save the Place of “App”**: the current position of the last app's window becomes its saved place.
   - **Put “App” Back in Place**, **Put All Windows Back in Place**.
+  - The open apps without a saved place are listed last: click one to save the place of its window.
   - One submenu per saved place:
     - **At App Launch Only** (the default) or **Every New Window**: when the place is applied.
     - **Skip When “Screen” Is Not Connected**: without that screen, the window opens where macOS
@@ -124,8 +125,8 @@ git push origin v1.0.0
     - **Filter by Window Title…**: only windows whose title contains a text, for apps whose
       windows each need their own place.
     - **Put Back Now**, **Replace with Current Position**, **Delete**.
-  - An app that isn't in a bundle, like the Android emulator, is known by its executable's name
-    (`qemu-system-aarch64`). All emulators share it: filter by title to give each one its place.
+  - An app that isn't in a bundle, like the Android emulator, is known in this file by its
+    executable's name (`qemu-system-aarch64`). All emulators share it: filter by title to give each one its place.
   - Places are stored as fractions of the screen's usable area, with the screen's name, in
     `~/Library/Application Support/YouShallNotMove/placements.json` (**Edit Saved Places File…**).
     The places of Placeur, the app this comes from, are imported on first launch.

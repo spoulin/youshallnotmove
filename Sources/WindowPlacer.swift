@@ -12,6 +12,15 @@ extension NSRunningApplication {
 		return activationPolicy == .regular ? executableURL?.lastPathComponent : nil
 	}
 
+	/// The name shown to the user. The Android emulator has no name of its own but `qemu-system-…`.
+	var displayName: String {
+		if bundleIdentifier == nil, let path = executableURL?.path,
+		   path.contains("/emulator/"), path.contains("/qemu-system-") {
+			return "Android Emulator"
+		}
+		return localizedName ?? appID ?? "?"
+	}
+
 	static func running(appID: String) -> NSRunningApplication? {
 		runningApplications(withBundleIdentifier: appID).first
 			?? NSWorkspace.shared.runningApplications.first { $0.appID == appID }
@@ -50,8 +59,8 @@ enum WindowPlacer {
 		return app.bundleIdentifier == nil && subrole == kAXDialogSubrole && !(title(of: window) ?? "").isEmpty
 	}
 
-	static func placeableWindows(of app: NSRunningApplication) -> [AXUIElement] {
-		windows(of: app.processIdentifier).filter { isPlaceable($0, of: app) }
+	static func placeableWindows(of app: NSRunningApplication, timeout: Float = 0) -> [AXUIElement] {
+		windows(of: app.processIdentifier, timeout: timeout).filter { isPlaceable($0, of: app) }
 	}
 
 	static func isMinimized(_ window: AXUIElement) -> Bool {
@@ -180,7 +189,7 @@ enum WindowPlacer {
 		let visible = screen.visibleFrame
 		return Placement(
 			bundleID: appID,
-			appName: app.localizedName ?? appID,
+			appName: app.displayName,
 			screen: screen.localizedName,
 			x: (frame.minX - visible.minX) / visible.width,
 			// From the top of the screen, which is how people think about it.
